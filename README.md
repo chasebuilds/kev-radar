@@ -45,6 +45,8 @@ flowchart LR
 | Quality | Schema, row counts, null rates, cross-feed coverage, freshness, field drift, row-count drift, model-version change, jump-volume spikes, feed-wide EPSS shifts | `kevradar/quality.py` |
 | Publish | Compact JSON plus a no-build static site | `kevradar/export.py`, `site/` |
 
+The dashboard has seven views: Overview, Top, Changes, Vendors, Search (with CSV download), My stack (a vendor watchlist saved in the browser, shareable as a link) and Quality. Clicking any CVE opens its score breakdown, NVD and SSVC fields, and EPSS history.
+
 ## The score in one line
 
 `score = 35*in_kev + 5*ransomware + 25*(0.5*epss_percentile + 0.5*epss) + 15*cvss/10 + 10*recency + 10*vendor`
