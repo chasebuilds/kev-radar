@@ -9,7 +9,7 @@ const fmt = (n, d = 0) => n == null ? "n/a" : Number(n).toLocaleString("en-US", 
 const pct = (n, d = 1) => n == null ? "n/a" : (n * 100).toFixed(d) + "%";
 const reg = html => (HOV.push(html), `data-h="${HOV.length - 1}" tabindex="0"`);
 const info = key => `<span class="i" data-tip="${key}" tabindex="0" aria-label="What does this mean?">?</span>`;
-const nvdLink = id => `<a href="https://nvd.nist.gov/vuln/detail/${encodeURIComponent(id)}" target="_blank" rel="noopener" class="mono">${esc(id)}</a>`;
+const nvdLink = id => `<button type="button" class="cvebtn mono" data-cve="${esc(id)}" aria-label="Details for ${esc(id)}">${esc(id)}</button>`;
 const tierPill = t => `<span class="pill t-${esc(t)}">${t === "act-now" ? "act now" : esc(t)}</span>`;
 
 const COMP = [
@@ -61,7 +61,7 @@ document.addEventListener("pointerover", e => {
 });
 document.addEventListener("click", e => {
   const el = e.target.closest(SEL);
-  if (el && !e.target.closest("a,button,input,select")) { el === tipFor && e.pointerType !== "mouse" ? hideTip() : showTip(el) }
+  if (el && !e.target.closest("a,button:not(.cvebtn),input,select")) { el === tipFor && e.pointerType !== "mouse" ? hideTip() : showTip(el) }
   else if (!el) hideTip();
 });
 document.addEventListener("focusin", e => { const el = e.target.closest(SEL); if (el && e.target === el) showTip(el) });
@@ -123,7 +123,9 @@ function lineChart(points, {width = 480, height = 170, color = "var(--c-epss)", 
   if (points.length < 2) return `<p class="empty">Needs at least two days of data. The daily job adds one point per day.</p>`;
   const W = width, H = height, padL = 54, padB = 22, padT = 10, plotW = W - padL - 8, plotH = H - padB - padT;
   const vals = points.map(p => p.y);
-  const lo = yMin ?? Math.min(...vals), hi = yMax ?? Math.max(...vals), span = (hi - lo) || 1;
+  let lo = yMin ?? Math.min(...vals), hi = yMax ?? Math.max(...vals);
+  if (hi === lo) { const pad = Math.abs(hi) * 0.01 || 1; lo -= pad; hi += pad }
+  const span = hi - lo;
   const X = i => padL + (i / (points.length - 1)) * plotW, Y = v => padT + plotH - ((v - lo) / span) * plotH;
   let out = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="line chart"><g class="grid">`;
   for (const t of [lo, lo + span / 2, hi]) out += `<line x1="${padL}" x2="${W - 8}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${padL - 6}" y="${Y(t) + 3}" text-anchor="end">${yFmt(t)}</text>`;
@@ -323,6 +325,55 @@ function quality() {
     <tbody>${checks.map(c => `<tr><td><span class="pill ${c.status === "pass" ? "good" : c.status === "warn" ? "warn" : "bad"}">${c.status}</span></td><td>${esc(c.name)}</td><td class="num">${esc(c.value)}</td><td class="muted">${esc(c.expect)}</td><td class="muted">${esc(c.detail)}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
 
+
+/* ---------- CVE detail panel ---------- */
+const dlg = document.getElementById("detail");
+function openDetail(id) {
+  const r = D.priority.find(x => x.id === id);
+  if (!r) return;
+  hideTip();
+  const hist = (D.history || {})[id] || [];
+  const pts = hist.map(([d, e, p]) => ({x: d, y: e, p}));
+  const saved = HOV.length;
+  const fields = [
+    ["In KEV", r.k ? `yes, added ${esc(r.a)}` : "no"],
+    ["Ransomware use", r.k ? (r.rw ? "known" : "not known") : "n/a"],
+    ["EPSS", `${pct(r.e, 2)} (percentile ${fmt(r.pc, 4)})`],
+    ["CVSS", r.cv == null ? "not in NVD yet, counted as 5.0" : `${fmt(r.cv, 1)} ${esc(r.sv || "")}, v${esc(r.cvv)}`],
+    ["CWE", esc(r.cwe || "n/a")],
+    ["Published", esc(r.pub || "n/a")],
+    ["SSVC automatable", esc(r.au || "n/a")],
+    ["SSVC technical impact", esc(r.ti || "n/a")],
+  ];
+  dlg.innerHTML = `<div class="dhead"><div><h2 class="mono" style="font-size:20px;margin:0">${esc(id)}</h2>
+      <p class="sub">${esc([r.v, r.p].filter(Boolean).join(" "))}${r.n ? `<br>${esc(r.n)}` : ""}</p></div>
+      <button type="button" class="btn" id="dclose" aria-label="Close">Close</button></div>
+    <div class="dscore"><span class="big num">${fmt(r.s, 1)}</span>${tierPill(r.t)}${r.f.length ? r.f.map(f => `<span class="pill warn">${esc(f)}</span>`).join("") : ""}</div>
+    ${scoreBar(r)}
+    <table style="margin-top:12px"><tbody>${COMP.map(c => `<tr><td><i class="sw" style="--c:${c.c};display:inline-block;width:12px;height:8px;border-radius:3px;background:var(--c);margin-right:8px"></i>${c.n}</td><td class="n num">${fmt(r.c[c.k], 2)}</td></tr>`).join("")}
+      <tr class="total"><td>Total</td><td class="n num">${fmt(r.s, 2)}</td></tr></tbody></table>
+    <h3>EPSS over time</h3>
+    ${pts.length >= 2 ? lineChart(pts, {height: 150, yMin: 0, yMax: 1, yFmt: v => pct(v, 0), color: "var(--c-epss)", tipFn: q => `<span class="t">${esc(q.x)}</span><div class="r"><span>EPSS</span><span class="v">${pct(q.y, 2)}</span></div><div class="r"><span>Percentile</span><span class="v">${fmt(q.p, 4)}</span></div>`})
+      : `<p class="muted">History is exported for the top ${300} CVEs and recent jumpers once two or more days are loaded.</p>`}
+    <table style="margin-top:12px"><tbody>${fields.map(([k, v]) => `<tr><td class="muted">${k}</td><td>${v}</td></tr>`).join("")}</tbody></table>
+    <p class="dlinks"><a href="https://nvd.nist.gov/vuln/detail/${encodeURIComponent(id)}" target="_blank" rel="noopener">NVD record</a>
+      ${r.k ? `<a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=${encodeURIComponent(id)}" target="_blank" rel="noopener">CISA KEV entry</a>` : ""}
+      <a href="https://api.first.org/data/v1/epss?cve=${encodeURIComponent(id)}&scope=time-series" target="_blank" rel="noopener">EPSS API</a></p>`;
+  dlg.dataset.hovFrom = saved;
+  dlg.querySelector("#dclose").addEventListener("click", () => dlg.close());
+  if (!dlg.open) dlg.showModal();
+  dlg.appendChild(tip);   // the dialog sits in the top layer, so the tooltip must live inside it
+}
+dlg.addEventListener("close", () => { hideTip(); document.body.appendChild(tip); HOV.length = +(dlg.dataset.hovFrom || HOV.length); if (location.hash.startsWith("#cve=")) try { history.replaceState(null, "", "#" + current) } catch (_) {} });
+dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close() });
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-cve]");
+  if (!b) return;
+  e.preventDefault();
+  try { history.replaceState(null, "", "#cve=" + b.dataset.cve) } catch (_) {}
+  openDetail(b.dataset.cve);
+});
+
 /* ---------- routing ---------- */
 const VIEWS = {overview, top: topList, changes, vendors, search, quality};
 const BIND = {top: topBind, vendors: vendorsBind, search: searchBind};
@@ -337,7 +388,7 @@ function show(name, keepScroll) {
   if (!keepScroll) scrollTo({top: 0});
 }
 document.querySelectorAll(".dock button").forEach(b => b.addEventListener("click", () => show(b.dataset.view)));
-addEventListener("hashchange", () => { const h = location.hash.slice(1); if (h !== current) show(h, true) });
+addEventListener("hashchange", () => { const h = location.hash.slice(1); if (h.startsWith("cve=")) openDetail(h.slice(4)); else if (h !== current) show(h, true) });
 
 async function load() {
   const names = ["summary", "priority", "trends", "changes", "vendors", "quality"];
@@ -351,6 +402,10 @@ async function load() {
   const S = D.summary;
   document.getElementById("mid").textContent = `${fmt(S.tiers["act-now"])} to act on now, ${fmt(S.kev_new_7d)} new in KEV this week, ${fmt(S.jumps_today)} EPSS jumps`;
   document.getElementById("chip").textContent = `KEV ${S.kev_version} · EPSS ${S.epss_date}`;
-  show(location.hash.slice(1), true);
+  const h = location.hash.slice(1);
+  show(h.startsWith("cve=") ? "overview" : h, true);
+  // History is optional (older builds did not publish it), so it loads after the page is usable.
+  D.history = await fetch("data/history.json", {cache: "no-cache"}).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+  if (h.startsWith("cve=")) openDetail(h.slice(4));
 }
 load();
