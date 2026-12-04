@@ -12,6 +12,8 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import date
 
+from . import db
+
 W_KEV = 35.0
 W_RANSOMWARE = 5.0
 W_EPSS = 25.0
@@ -84,7 +86,7 @@ def score_one(x: Inputs, today: date) -> Scored:
         flags.append("epss-missing")
     comp = {
         "kev": W_KEV if x.in_kev else 0.0,
-        "ransomware": W_RANSOMWARE if x.ransomware else 0.0,
+        "ransomware": W_RANSOMWARE if x.in_kev and x.ransomware else 0.0,
         "epss": W_EPSS * (0.5 * (x.epss_pct or 0.0) + 0.5 * (x.epss or 0.0)),
         "cvss": W_CVSS * max(0.0, min(10.0, cvss)) / 10.0,
         "recency": W_RECENCY * recency_factor(x.date_added, today) if x.in_kev else 0.0,
@@ -101,17 +103,20 @@ def gather_inputs(con: sqlite3.Connection, today: date) -> list[Inputs]:
     vendor_counts = {r[0]: r[1] for r in con.execute(
         "SELECT vendor, COUNT(*) FROM kev WHERE removed_on IS NULL AND date_added >= ? GROUP BY vendor", (since,))}
     jump_since = date.fromordinal(today.toordinal() - 7).isoformat()
+    shift = json.dumps(sorted(db.epss_shift_days(con)))
     rows = con.execute(
         """WITH universe AS (
              SELECT cve_id FROM kev WHERE removed_on IS NULL
              UNION SELECT cve_id FROM epss_current WHERE percentile >= ?
-             UNION SELECT cve_id FROM epss_jumps WHERE score_date >= ?)
-           SELECT u.cve_id, k.cve_id IS NOT NULL AND k.removed_on IS NULL AS in_kev, k.ransomware, k.date_added,
+             UNION SELECT cve_id FROM epss_jumps WHERE score_date >= ?
+                   AND score_date NOT IN (SELECT value FROM json_each(?)))
+           SELECT u.cve_id, k.cve_id IS NOT NULL AND k.removed_on IS NULL AS in_kev,
+                  k.ransomware AND k.removed_on IS NULL AS ransomware, k.date_added,
                   k.vendor, e.epss, e.percentile, n.cvss_score
            FROM universe u
            LEFT JOIN kev k ON k.cve_id = u.cve_id
            LEFT JOIN epss_current e ON e.cve_id = u.cve_id
-           LEFT JOIN nvd n ON n.cve_id = u.cve_id""", (UNIVERSE_EPSS_PCT, jump_since)).fetchall()
+           LEFT JOIN nvd n ON n.cve_id = u.cve_id""", (UNIVERSE_EPSS_PCT, jump_since, shift)).fetchall()
     return [Inputs(cve_id=r["cve_id"], in_kev=bool(r["in_kev"]), ransomware=bool(r["ransomware"]),
                    epss=r["epss"], epss_pct=r["percentile"], cvss=r["cvss_score"], date_added=r["date_added"],
                    vendor_recent_kev=vendor_counts.get(r["vendor"], 0) if r["vendor"] else 0) for r in rows]

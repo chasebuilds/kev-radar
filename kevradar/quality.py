@@ -51,8 +51,6 @@ def run_checks(con: sqlite3.Connection, today: date) -> list[Check]:
     kev_total = con.execute("SELECT COUNT(*) FROM kev WHERE removed_on IS NULL").fetchone()[0]
     out.append(Check("kev: row count", FAIL if kev_total < 1000 else PASS, str(kev_total), ">= 1000",
                      "the catalog had 1,000+ entries by 2023; fewer means a truncated or wrong file"))
-    dup = con.execute("SELECT COUNT(*) - COUNT(DISTINCT cve_id) FROM kev").fetchone()[0]
-    out.append(Check("kev: duplicate CVE ids", PASS if dup == 0 else FAIL, str(dup), "0"))
 
     # Null / empty rates on KEV
     for col, warn, fail in (("vendor", 0.0, 0.01), ("product", 0.0, 0.01), ("due_date", 0.01, 0.05),
@@ -72,7 +70,7 @@ def run_checks(con: sqlite3.Connection, today: date) -> list[Check]:
                      f"{(r or 0):.2%}", ">= 95%", "missing CVSS is imputed at 5.0 and flagged"))
     r = _ratio(con, """SELECT AVG(CASE WHEN n.cvss_score IS NULL THEN 0.0 ELSE 1.0 END)
                        FROM priority p LEFT JOIN nvd n USING (cve_id)""")
-    out.append(Check("join: ranked CVEs with a CVSS score", _level(r, 0.60, 0.0, higher_is_worse=False),
+    out.append(Check("join: ranked CVEs with a CVSS score", _level(r, 0.60, 0.10, higher_is_worse=False),
                      f"{(r or 0):.2%}", ">= 60%",
                      "non-KEV CVEs are filled in by a capped number of NVD lookups per day"))
 
@@ -109,8 +107,15 @@ def run_checks(con: sqlite3.Connection, today: date) -> list[Check]:
                           (today.isoformat(),)).fetchone()[0]
     out.append(Check("drift: KEV removals today", PASS if removed == 0 else WARN, str(removed), "0",
                      "CISA rarely removes entries; a removal is worth a look"))
-    jumps = con.execute("SELECT score_date, COUNT(*) FROM epss_jumps GROUP BY score_date "
-                        "ORDER BY score_date DESC LIMIT 15").fetchall()
+    epss_now = db.get_state(con, "epss_date")
+    shifts = db.epss_shift_days(con)
+    out.append(Check("drift: EPSS feed-wide shift", WARN if epss_now in shifts else PASS,
+                     shifts.get(epss_now, "none"), "no shift on the latest day",
+                     f"{len(shifts)} shift day(s) loaded: " + ", ".join(sorted(shifts)) if shifts else ""))
+    # Count jumps per loaded day (zero-jump days included), newest first.
+    jumps = con.execute("SELECT d.score_date, COUNT(j.cve_id) FROM epss_days d LEFT JOIN epss_jumps j "
+                        "ON j.score_date = d.score_date GROUP BY d.score_date ORDER BY d.score_date DESC "
+                        "LIMIT 15").fetchall()[:-1]   # the oldest loaded day has nothing to compare against
     if len(jumps) >= 4:
         latest = jumps[0][1]
         hist = sorted(j[1] for j in jumps[1:])

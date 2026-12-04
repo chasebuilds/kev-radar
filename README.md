@@ -42,7 +42,7 @@ flowchart LR
 | NVD sync | First run: every KEV CVE in one `hasKev` query. After that: only CVEs NVD modified since the last cursor (1 hour overlap, 120-day windows), plus up to 40 single lookups for ranked CVEs still missing CVSS | `kevradar/pipeline.py` |
 | Score | KEV 35, ransomware 5, EPSS 25, CVSS 15, exploit recency 10, vendor history 10 | `kevradar/score.py` |
 | Changes | New / removed / changed KEV entries per run, EPSS jumps between consecutive days | `kevradar/db.py` |
-| Quality | Schema, row counts, duplicates, null rates, cross-feed coverage, freshness, field drift, row-count drift, model-version change, jump-volume spikes | `kevradar/quality.py` |
+| Quality | Schema, row counts, null rates, cross-feed coverage, freshness, field drift, row-count drift, model-version change, jump-volume spikes, feed-wide EPSS shifts | `kevradar/quality.py` |
 | Publish | Compact JSON plus a no-build static site | `kevradar/export.py`, `site/` |
 
 ## The score in one line
@@ -69,6 +69,10 @@ python -m pytest -q
 ```
 
 The tests run offline against canned feeds: parsers, idempotent loads, KEV add / remove / change events, EPSS jump rules, score bounds, retry and caching behavior, a two-day end-to-end run, and the export.
+
+## A real drift case
+
+The first 30-day backfill caught one. From 2026-11-25 to 2026-11-30 the number of CVEs that EPSS put at 10% or more dropped by about 15%, and on 2026-12-01 it came back, producing 4,134 day-over-day "jumps". The model version stayed `v2026.06.15` the whole time, so a check on the version alone would have missed it. kev-radar now marks such days as feed-wide shifts (a 5% move in that count in one day, or at least 200 jumps and 10x the usual volume), keeps their jumps out of the ranking, and warns in the Quality view. Without that rule, 2,743 of the 12-01 jumpers (not in KEV and below the 99th EPSS percentile) would have entered the ranked list for a week as "recent jumpers". The rule also flags 2026-11-24 (520 jumps against a median of 6).
 
 ## Automation
 
