@@ -75,6 +75,9 @@ def test_two_day_run(con, nvd_page_bytes, tmp_path):
     assert by["join: KEV entries with a CVSS score"].status == quality.FAIL   # fixture has 2 NVD records
     md = quality.to_markdown(checks)
     assert md.index("FAIL") < md.index("PASS")
+    digest = quality.changes_markdown(con, day2)
+    assert "added: CVE-2026-5000 (Initech Widget)" in digest
+    assert "CVE-2026-0007: 2.0% -> 40.0%" in digest
 
     out = export.export_site(con, tmp_path / "site", day2, checks, {"finished": "2026-12-04T15:00:00.000Z"})
     data = tmp_path / "site" / "data"
