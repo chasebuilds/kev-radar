@@ -107,6 +107,23 @@ def vendors(con: sqlite3.Connection, today: date) -> list[dict]:
     return out
 
 
+HISTORY_TOP = 300         # EPSS history is exported for the top-scored CVEs plus every CVE that jumped lately
+
+
+def epss_history(con: sqlite3.Connection, today: date) -> dict[str, list]:
+    """{cve: [[date, epss, percentile], ...]} for the top of the list and recent jumpers."""
+    since = (today - timedelta(days=30)).isoformat()
+    ids = [r[0] for r in con.execute(
+        """SELECT cve_id FROM (SELECT cve_id FROM priority ORDER BY score DESC, cve_id LIMIT ?)
+           UNION SELECT cve_id FROM epss_jumps WHERE score_date >= ?""", (HISTORY_TOP, since))]
+    out: dict[str, list] = {}
+    for cve in sorted(ids):
+        pts = con.execute("SELECT score_date, epss, percentile FROM epss_history WHERE cve_id = ? "
+                          "AND score_date >= ? ORDER BY score_date", (cve, (today - timedelta(days=90)).isoformat()))
+        out[cve] = [[d, round(e, 5), round(p, 5)] for d, e, p in pts]
+    return out
+
+
 def export_site(con: sqlite3.Connection, out: Path, today: date, checks: list[Check], run_info: dict) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     for f in SITE_SRC.iterdir():
@@ -151,5 +168,6 @@ def export_site(con: sqlite3.Connection, out: Path, today: date, checks: list[Ch
         "changes.json": _write(data, "changes.json", ch),
         "vendors.json": _write(data, "vendors.json", vendors(con, today)),
         "quality.json": _write(data, "quality.json", summarize(checks)),
+        "history.json": _write(data, "history.json", epss_history(con, today)),
     }
     return {"out": str(out), "rows": len(prio), "bytes": sizes}

@@ -89,6 +89,9 @@ def test_two_day_run(con, nvd_page_bytes, tmp_path):
     assert {"d": "2026-12-04", "id": "CVE-2026-5000", "ev": "added"} in changes["events"]
     vendors = json.loads((data / "vendors.json").read_text(encoding="utf-8"))
     assert {v["v"] for v in vendors} == {"Acme", "Globex", "Initech"}
+    hist = json.loads((data / "history.json").read_text(encoding="utf-8"))
+    assert [p[0] for p in hist["CVE-2026-0007"]] == ["2026-12-02", "2026-12-03", "2026-12-04"]
+    assert hist["CVE-2026-0007"][-1][1] == 0.4
     assert (tmp_path / "site" / "index.html").exists()
     assert (tmp_path / "site" / "methodology.html").exists()
 
