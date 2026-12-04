@@ -63,6 +63,7 @@ def cmd_check(args, con) -> int:
     checks = quality.run_checks(con, _today(args))
     md = quality.to_markdown(checks, header={"EPSS date": db.get_state(con, "epss_date"),
                                              "KEV version": db.get_state(con, "kev_version")})
+    md += "\n" + quality.changes_markdown(con, _today(args))
     target = args.summary or os.environ.get("GITHUB_STEP_SUMMARY")
     if target:
         with open(target, "a", encoding="utf-8") as f:

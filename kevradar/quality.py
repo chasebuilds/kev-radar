@@ -141,3 +141,23 @@ def to_markdown(checks: list[Check], header: dict | None = None) -> str:
         note = c.detail.replace("|", "/")
         lines.append(f"| {ICON[c.status]} | {c.name} | {c.value} | {c.expect} | {note} |")
     return "\n".join(lines) + "\n"
+
+
+def changes_markdown(con: sqlite3.Connection, today: date, limit: int = 10) -> str:
+    """Short digest for the run summary: today's KEV events, the biggest EPSS jumps, and the top of the list."""
+    lines = ["## What changed", ""]
+    events = con.execute(
+        """SELECT e.cve_id, e.event, k.vendor, k.product FROM kev_events e LEFT JOIN kev k USING (cve_id)
+           WHERE e.run_date = ? AND e.event IN ('added', 'removed') ORDER BY e.event, e.cve_id""",
+        (today.isoformat(),)).fetchall()
+    lines.append(f"**KEV events this run:** {len(events)}")
+    lines += [f"- {r['event']}: {r['cve_id']} ({r['vendor']} {r['product']})" for r in events[:limit]]
+    epss_date = db.get_state(con, "epss_date")
+    jumps = con.execute(
+        """SELECT cve_id, prev_epss, epss FROM epss_jumps WHERE score_date = ?
+           ORDER BY epss - prev_epss DESC, cve_id LIMIT ?""", (epss_date, limit)).fetchall()
+    lines += ["", f"**Biggest EPSS jumps on {epss_date}:** {len(jumps)} shown"]
+    lines += [f"- {r['cve_id']}: {r['prev_epss']:.1%} -> {r['epss']:.1%}" for r in jumps]
+    top = con.execute("SELECT cve_id, score FROM priority ORDER BY score DESC, cve_id LIMIT ?", (limit,)).fetchall()
+    lines += ["", "**Top of the list:**"] + [f"{i}. {r['cve_id']} ({r['score']:.1f})" for i, r in enumerate(top, 1)]
+    return "\n".join(lines) + "\n"
