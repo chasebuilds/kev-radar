@@ -27,3 +27,5 @@ jobs:
         run: python -m ruff check .
       - name: Tests (offline, canned feeds)
         run: python -m pytest -q
+      - name: Dashboard script parses
+        run: node --check site/app.js

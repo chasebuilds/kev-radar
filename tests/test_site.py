@@ -40,3 +40,20 @@ def test_no_em_dashes_anywhere():
     root = SITE.parent
     for p in list(root.glob("kevradar/*.py")) + list(SITE.iterdir()) + list(root.glob("*.md")):
         assert chr(0x2014) not in p.read_text(encoding="utf-8"), p
+
+
+# Read-only or special window properties. A top-level `function top()` or `let name` in a classic script
+# collides with these (the dashboard once failed to load because of `function top()`).
+BROWSER_GLOBALS = {"top", "parent", "self", "window", "frames", "length", "name", "status", "closed", "opener",
+                   "location", "history", "document", "navigator", "origin", "event", "external", "screen",
+                   "close", "open", "stop", "focus", "blur", "print", "find", "scroll", "alert", "confirm"}
+
+
+def test_dashboard_top_level_names_do_not_shadow_browser_globals():
+    js = (SITE / "app.js").read_text(encoding="utf-8")
+    names = set(re.findall(r"^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)", js, re.M))
+    names |= set(re.findall(r"^(?:const|let|var)\s+([A-Za-z_$][\w$]*)", js, re.M))
+    names |= {n.strip() for m in re.findall(r"^(?:const|let|var)\s+([^=;]+?)\s*=", js, re.M) for n in m.split(",")
+              if re.fullmatch(r"[A-Za-z_$][\w$]*", n.strip())}
+    assert names, "parser found no top-level names"
+    assert not names & BROWSER_GLOBALS, names & BROWSER_GLOBALS
