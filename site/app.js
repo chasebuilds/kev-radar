@@ -382,21 +382,72 @@ document.addEventListener("click", e => {
   openDetail(b.dataset.cve);
 });
 
+/* ---------- my stack: a vendor watchlist kept in this browser only ---------- */
+const STACK_KEY = "kev-radar:stack";
+function stackLoad() {
+  const fromHash = new URLSearchParams(location.hash.split("?")[1] || "").get("v");
+  if (fromHash) return fromHash.split(",").map(s => s.trim()).filter(Boolean);
+  try { return JSON.parse(localStorage.getItem(STACK_KEY) || "[]") } catch (_) { return [] }
+}
+function stackSave(list) { try { localStorage.setItem(STACK_KEY, JSON.stringify(list)) } catch (_) {} }
+let stackList = null;
+function stack() {
+  stackList ??= stackLoad();
+  const names = new Set(stackList.map(v => v.toLowerCase()));
+  const rows = D.priority.filter(r => r.v && names.has(r.v.toLowerCase()));
+  const kev = rows.filter(r => r.k), act = rows.filter(r => r.t === "act-now");
+  const fresh = D.changes.new_kev.filter(r => names.has((r.v || "").toLowerCase()));
+  const share = `${location.origin}${location.pathname}#stack?v=${encodeURIComponent(stackList.join(","))}`;
+  return head("My stack", "Pick the vendors you run. The list stays in this browser (localStorage); nothing is sent anywhere.", stackList.length ? `${stackList.length} vendors` : "") + `
+  <div class="controls"><input type="search" id="vadd" list="vnames" placeholder="Add a vendor, e.g. Microsoft" aria-label="Add a vendor">
+    <datalist id="vnames">${D.vendors.map(v => `<option value="${esc(v.v)}">`).join("")}</datalist>
+    <button type="button" class="btn" id="vaddb">Add</button>
+    ${stackList.length ? `<button type="button" class="btn" id="vcopy">Copy share link</button><button type="button" class="btn" id="vclear">Clear</button>` : ""}</div>
+  ${stackList.length ? `<div class="controls">${stackList.map((v, i) => `<span class="chip">${esc(v)} <button type="button" class="cvebtn" data-rm="${i}" aria-label="Remove ${esc(v)}">x</button></span>`).join("")}</div>
+  <div class="tiles">
+    <div class="card tile solid"><span class="lbl">Act now</span><span class="big num">${act.length}</span><span class="note">in your stack</span></div>
+    <div class="card tile"><span class="lbl">KEV entries</span><span class="big num">${kev.length}</span></div>
+    <div class="card tile"><span class="lbl">New in KEV, 30 days</span><span class="big num">${fresh.length}</span></div>
+    <div class="card tile"><span class="lbl">Ranked CVEs</span><span class="big num">${rows.length}</span></div></div>
+  <section class="card panel-card solid-read"><div class="scroll">${table(rows.slice(0, 300))}</div>
+    ${rows.length > 300 ? `<p class="hint">Showing the top 300 of ${rows.length}.</p>` : ""}
+    <p class="hint" id="sharehint">Share link: <span class="mono">${esc(share)}</span></p></section>`
+  : `<section class="card panel-card"><p class="muted">No vendors yet. Vendor names follow the KEV catalog (vendorProject), so pick from the suggestions.</p></section>`}`;
+}
+function stackBind() {
+  const add = () => {
+    const el = stage.querySelector("#vadd"), v = el.value.trim();
+    if (!v) return;
+    const match = D.vendors.find(x => x.v.toLowerCase() === v.toLowerCase());
+    if (!stackList.some(x => x.toLowerCase() === v.toLowerCase())) stackList.push(match ? match.v : v);
+    stackSave(stackList); show("stack", true);
+  };
+  stage.querySelector("#vaddb").addEventListener("click", add);
+  stage.querySelector("#vadd").addEventListener("keydown", e => { if (e.key === "Enter") add() });
+  stage.querySelectorAll("[data-rm]").forEach(b => b.addEventListener("click", () => { stackList.splice(+b.dataset.rm, 1); stackSave(stackList); show("stack", true) }));
+  stage.querySelector("#vclear")?.addEventListener("click", () => { stackList = []; stackSave(stackList); show("stack", true) });
+  stage.querySelector("#vcopy")?.addEventListener("click", e => {
+    const link = stage.querySelector("#sharehint .mono").textContent;
+    navigator.clipboard?.writeText(link).then(() => { e.target.textContent = "Copied" }, () => { e.target.textContent = "Copy failed" });
+  });
+}
+
 /* ---------- routing ---------- */
-const VIEWS = {overview, top: topList, changes, vendors, search, quality};
-const BIND = {top: topBind, vendors: vendorsBind, search: searchBind};
+const VIEWS = {overview, top: topList, changes, vendors, search, stack, quality};
+const BIND = {top: topBind, vendors: vendorsBind, search: searchBind, stack: stackBind};
 let current = "overview";
 function show(name, keepScroll) {
   hideTip(); HOV.length = 0;
+  name = String(name || "").split("?")[0];
   current = Object.hasOwn(VIEWS, name) ? name : "overview";
   stage.innerHTML = `<div class="view">${VIEWS[current]()}</div>`;
   BIND[current]?.();
   document.querySelectorAll(".dock button").forEach(b => b.dataset.view === current ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
-  try { history.replaceState(null, "", "#" + current) } catch (_) {}
+  if (!location.hash.startsWith("#" + current + "?")) try { history.replaceState(null, "", "#" + current) } catch (_) {}
   if (!keepScroll) scrollTo({top: 0});
 }
 document.querySelectorAll(".dock button").forEach(b => b.addEventListener("click", () => show(b.dataset.view)));
-addEventListener("hashchange", () => { const h = location.hash.slice(1); if (h.startsWith("cve=")) openDetail(h.slice(4)); else if (h !== current) show(h, true) });
+addEventListener("hashchange", () => { const h = location.hash.slice(1); if (h.startsWith("cve=")) openDetail(h.slice(4)); else if (h.split("?")[0] !== current) show(h, true) });
 
 async function load() {
   const names = ["summary", "priority", "trends", "changes", "vendors", "quality"];
