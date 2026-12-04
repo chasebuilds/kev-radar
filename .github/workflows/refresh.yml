@@ -1,0 +1,71 @@
+name: refresh
+
+# Daily: fetch the public feeds, update the SQLite database (kept between runs in the Actions cache),
+# run the data-quality checks, then build and deploy the dashboard to GitHub Pages.
+# EPSS publishes around 12:00 UTC, so 14:30 UTC picks up the same day's scores.
+on:
+  schedule:
+    - cron: "30 14 * * *"
+  workflow_dispatch:
+    inputs:
+      epss_days:
+        description: "EPSS days to backfill if missing"
+        default: "2"
+  push:
+    branches: [main]
+    paths: [kevradar/**, site/**, .github/workflows/refresh.yml]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: refresh
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Restore the database
+        id: restore
+        uses: actions/cache/restore@v6
+        with:
+          path: data/kevradar.db
+          key: kevradar-db-${{ github.run_id }}
+          restore-keys: kevradar-db-
+      - name: Pick the EPSS backfill
+        id: plan
+        shell: bash
+        run: |
+          if [ -f data/kevradar.db ]; then echo "days=${{ inputs.epss_days || '2' }}" >> "$GITHUB_OUTPUT"
+          else echo "days=30" >> "$GITHUB_OUTPUT"; echo "No cached database: cold start with a 30-day EPSS backfill." >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Refresh, check, export
+        id: run
+        run: python -m kevradar run --cache "" --epss-days ${{ steps.plan.outputs.days }} --nvd-budget 40 --out public --strict
+      - name: Save the database
+        if: always() && hashFiles('data/kevradar.db') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: data/kevradar.db
+          key: kevradar-db-${{ github.run_id }}
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

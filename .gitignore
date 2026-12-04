@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+data/
+cache/
+public/
+*.db
+*.db-wal
+*.db-shm
+
+# Working notes for the agent sessions that built this; not part of the project.
+task_plan.md
+HANDOFF.md
+progress.md
+findings.md

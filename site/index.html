@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>kev-radar: which known-exploited CVEs to patch first</title>
+<meta name="description" content="Daily ranking of CISA KEV and high-EPSS CVEs from public feeds, with trends, vendor views and a searchable table.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="glass.css">
+</head>
+<body>
+<div class="room" aria-hidden="true"><i class="panel"></i><i class="shelf"></i><i class="scope"></i><i class="lamp"></i><i class="sofa"></i><i class="plant"></i><i class="table"></i></div>
+
+<div class="app">
+  <header class="bar glass">
+    <div class="who" data-tip="who" tabindex="0"><b>KR</b><span>kev-radar</span></div>
+    <div class="mid"><span class="orb" aria-hidden="true"></span><span id="mid">Loading the latest run...</span></div>
+    <span class="chip" data-tip="data" tabindex="0" id="chip">public feeds</span>
+  </header>
+  <main class="stage glass" id="stage"><div class="loading">Loading data...</div></main>
+</div>
+
+<nav class="dock glass" aria-label="Views">
+  <button type="button" data-view="overview">Overview</button>
+  <button type="button" data-view="top">Top</button>
+  <button type="button" data-view="changes">Changes</button>
+  <button type="button" data-view="vendors">Vendors</button>
+  <button type="button" data-view="search">Search</button>
+  <button type="button" data-view="quality">Quality</button>
+  <a href="methodology.html">Method</a>
+</nav>
+
+<div class="tip" id="tip" role="tooltip"></div>
+<script src="app.js"></script>
+</body>
+</html>
