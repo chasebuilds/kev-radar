@@ -90,6 +90,10 @@ The first 30-day backfill caught one. From 2026-11-25 to 2026-11-30 the number o
 - **EPSS history is kept only for tracked CVEs** (KEV entries and anything that jumped), to keep the database around 30 MB.
 - **KEV is not complete.** It lists bugs CISA has evidence for and a remediation for. Absence from KEV is not evidence of safety.
 
+## Used by
+
+- [osv-lockcheck](https://github.com/chasebuilds/osv-lockcheck): lockfile vulnerability checker that can rank its findings with `data/priority.json` (`--signals kev-radar`).
+
 ## Data sources and attribution
 
 - [CISA Known Exploited Vulnerabilities Catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)
