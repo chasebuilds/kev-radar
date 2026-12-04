@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>kev-radar: methodology and limits</title>
+<meta name="description" content="How the kev-radar priority score is computed, what it means, and what it does not.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="glass.css">
+</head>
+<body>
+<div class="room" aria-hidden="true"><i class="panel"></i><i class="shelf"></i><i class="scope"></i><i class="lamp"></i><i class="sofa"></i><i class="plant"></i><i class="table"></i></div>
+<div class="app">
+  <header class="bar glass">
+    <div class="who"><b>KR</b><span>kev-radar</span></div>
+    <div class="mid"><span class="orb" aria-hidden="true"></span>Methodology: what the score does and does not mean</div>
+    <span class="chip"><a href="index.html">Back to the dashboard</a></span>
+  </header>
+  <main class="stage glass"><div class="view">
+    <div class="head"><div><h1>How the score works, and where it stops working</h1>
+      <p class="sub">One number per CVE, built from three public feeds. It is a way to sort a patch backlog, not a measure of risk to your network.</p></div>
+      <span class="tag">score version 1</span></div>
+
+    <section class="card panel-card solid-read prose">
+      <h2>The short version</h2>
+      <p>A CVE gets points for being on CISA's Known Exploited Vulnerabilities list, for known ransomware use, for a high EPSS score, for a high CVSS score, for being added to KEV recently, and for coming from a vendor that keeps showing up in KEV. The points add up to at most 100.</p>
+      <p>Being in KEV is worth more than anything else, on purpose. KEV means someone has seen the bug exploited in the wild. EPSS and CVSS are estimates; KEV is an observation. A CVE that is not in KEV can score 40 at most, so it never outranks a KEV entry.</p>
+
+      <h2>The formula</h2>
+      <table><thead><tr><th>Part</th><th class="n">Max points</th><th>How it is computed</th></tr></thead><tbody>
+        <tr><td>In CISA KEV</td><td class="n num">35</td><td>All or nothing. Entries CISA later removes stop counting.</td></tr>
+        <tr><td>Known ransomware use</td><td class="n num">5</td><td>KEV's <code>knownRansomwareCampaignUse</code> is "Known".</td></tr>
+        <tr><td>EPSS</td><td class="n num">25</td><td>Half from the EPSS percentile, half from the EPSS probability. Percentile alone saturates: most KEV entries sit above the 95th percentile, so it cannot tell them apart. Probability spreads them out.</td></tr>
+        <tr><td>CVSS</td><td class="n num">15</td><td>NVD base score divided by 10. Newest CVSS version NVD has (4.0, then 3.1, 3.0, 2.0), NVD's own score before a CNA's. If NVD has no score, it counts as 5.0 and the row is flagged <code>cvss-missing</code>.</td></tr>
+        <tr><td>Exploit recency</td><td class="n num">10</td><td>KEV entries only. Halves every 180 days since the CVE was added to KEV.</td></tr>
+        <tr><td>Vendor history</td><td class="n num">10</td><td>KEV entries only. Grows with the log of how many KEV entries that vendor got in the last 730 days, full points at 25.</td></tr>
+      </tbody></table>
+      <p><b>Tiers.</b> Act now: 85 or more. Next: 70 to 85. Watch: under 70. On 2026-12-04 that put 154 of 1,811 KEV entries in Act now. The cut points were picked by looking at that day's distribution so that Act now is a short list; they are a choice, not a finding.</p>
+      <p><b>Who gets ranked.</b> Every current KEV entry, every CVE at or above the 99th EPSS percentile, and any CVE whose EPSS jumped in the last 7 days.</p>
+      <p><b>EPSS jump.</b> EPSS rose by at least 0.10 since the previous day, or at least doubled and ended at 0.05 or higher.</p>
+
+      <h2>What the score means</h2>
+      <ul class="steps">
+        <li>It orders CVEs by public evidence of exploitation first, then by how likely and how bad exploitation looks.</li>
+        <li>It is reproducible: the same feeds on the same day give the same scores. Every weight is a named constant in <code>kevradar/score.py</code>, and the tests check this page against them.</li>
+        <li>Every row carries its six parts, so you can see why a CVE ranks where it does.</li>
+      </ul>
+
+      <h2>What it does not mean</h2>
+      <ul class="steps">
+        <li><b>It knows nothing about your systems.</b> A 95 for software you do not run is worth zero to you. Asset inventory, exposure to the internet and compensating controls matter more than any of these feeds. Filter to your vendors first.</li>
+        <li><b>It is not a probability.</b> A score of 80 does not mean an 80% chance of anything. Only the EPSS part is a probability, and EPSS estimates exploitation activity across the internet in the next 30 days, not against you.</li>
+        <li><b>KEV is incomplete by design.</b> CISA adds a CVE only with reliable evidence of exploitation and a clear fix or mitigation. Plenty of exploited bugs are never listed, and listings lag real attacks.</li>
+        <li><b>The weights are judgment, not a fit.</b> They were not trained on outcome data, because this project has no ground truth for "should have been patched first". They follow the common practice of KEV first, then EPSS, then CVSS.</li>
+        <li><b>CVSS coverage is partial.</b> NVD's free API allows about five requests per 30 seconds without a key. All KEV entries get CVSS on the first run; non-KEV CVEs are filled in by a capped number of single lookups per day, so many still carry the 5.0 placeholder. The Quality view shows the current coverage.</li>
+        <li><b>Day-over-day changes depend on daily runs.</b> If the job misses a day, KEV additions are still caught (they are dated in the catalog), but that day's EPSS jumps are not computed.</li>
+      </ul>
+
+      <h2>Data sources</h2>
+      <table><thead><tr><th>Feed</th><th>What is used</th><th>How it is fetched</th></tr></thead><tbody>
+        <tr><td><a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" target="_blank" rel="noopener">CISA KEV</a></td><td>CVE, vendor, product, date added, ransomware use</td><td>One JSON file per run, conditional GET (ETag)</td></tr>
+        <tr><td><a href="https://www.first.org/epss/" target="_blank" rel="noopener">FIRST EPSS</a></td><td>Daily probability and percentile for every scored CVE</td><td>One gzipped CSV per day; dated files are cached and never refetched</td></tr>
+        <tr><td><a href="https://nvd.nist.gov/developers/vulnerabilities" target="_blank" rel="noopener">NVD CVE API 2.0</a></td><td>CVSS, CWE, CISA SSVC fields</td><td>No API key. First run pulls every KEV CVE (<code>hasKev</code>); later runs pull only what NVD changed since the last run (<code>lastModStartDate</code>), plus a capped number of single lookups. At least 6.5 seconds between requests.</td></tr>
+      </tbody></table>
+      <p>Every request carries a User-Agent that names the project, retries back off exponentially and honor <code>Retry-After</code>, and the fetcher refuses any host not on a short allow list. The pipeline only downloads public files; it never scans or contacts anything else.</p>
+      <p>This product uses the NVD API but is not endorsed or certified by the NVD. EPSS scores are from FIRST.org. KEV data is from CISA. None of them endorse this project.</p>
+    </section>
+  </div></main>
+</div>
+</body>
+</html>
