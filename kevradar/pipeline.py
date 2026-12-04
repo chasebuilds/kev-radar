@@ -15,6 +15,7 @@ log = logging.getLogger("kevradar")
 NVD_MIN_INTERVAL = 6.5     # NVD asks keyless clients for at most 5 requests per rolling 30 s
 NVD_PAGE = 2000
 NVD_OVERLAP = timedelta(hours=1)
+EPSS_GAP_CAP = 30
 
 
 def utcnow() -> datetime:
@@ -52,22 +53,28 @@ def latest_epss_day(fetcher: Fetcher, today: date, look_back: int = 4) -> tuple[
 
 
 def refresh_epss(con: sqlite3.Connection, fetcher: Fetcher, today: date, days: int = 2) -> dict:
-    """Load the newest EPSS day and up to `days - 1` earlier days that are missing, oldest first."""
+    """Load the newest EPSS day plus the days before it, oldest first, so every jump is day over day.
+
+    Cold start: the last `days` days. Later runs: every day after the current one, so a missed run is
+    filled in rather than skipped (capped at EPSS_GAP_CAP days)."""
     newest, raw = latest_epss_day(fetcher, today)
     loaded = {r[0] for r in con.execute("SELECT score_date FROM epss_days")}
     current = db.get_state(con, "epss_date")
+    if current is not None:
+        gap = (newest - date.fromisoformat(current)).days
+        days = max(days, min(gap, EPSS_GAP_CAP))
     wanted = [newest - timedelta(days=i) for i in range(days - 1, -1, -1)]
     # Never load a day older than the current one: that would be a backfill with no jump detection.
     wanted = [d for d in wanted if d.isoformat() not in loaded and (current is None or d.isoformat() > current)]
     results = []
     for d in wanted:
-        body = raw if d == newest else fetcher.get(feeds.epss_url(d), immutable=True).body
         try:
+            body = raw if d == newest else fetcher.get(feeds.epss_url(d), immutable=True).body
             day = feeds.parse_epss(body, expected_day=d)
-        except feeds.FeedError:
+        except (feeds.FeedError, FetchError) as e:
             if d == newest:
                 raise
-            log.warning("skipping EPSS %s: unreadable", d)
+            log.warning("skipping EPSS %s: %s", d, e)
             continue
         results.append(db.load_epss(con, day, iso_z(utcnow())))
         log.info("EPSS %s: %d rows, %d jumps", day.score_date, len(day.rows), results[-1]["jumps"])
@@ -135,7 +142,7 @@ def refresh_nvd(con: sqlite3.Connection, fetcher: Fetcher, now: datetime, budget
         else:
             not_found.append(cve)
     with con:
-        db.set_state(con, "nvd_not_found", json.dumps(sorted(set(not_found))[-5000:]))
+        db.set_state(con, "nvd_not_found", json.dumps(list(dict.fromkeys(not_found))[-5000:]))
     log.info("NVD %s: %d records stored, %d single lookups", mode, stored, looked_up)
     return {"mode": mode, "stored": stored, "lookups": looked_up, "cursor": iso_z(now)}
 

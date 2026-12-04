@@ -25,6 +25,8 @@ def test_methodology_quotes_the_thresholds():
     assert f"counts as {score.CVSS_MISSING_IMPUTE}" in text
     assert f"at least {db.JUMP_ABS:.2f}" in text and f"ended at {db.JUMP_FLOOR:.2f}" in text
     assert "can score 40 at most" in text
+    assert f"changes by {db.SHIFT_COUNT_CHANGE:.0%} or more" in text
+    assert f"at least {db.SHIFT_JUMP_MIN} jumps and at least {db.SHIFT_JUMP_FACTOR} times" in text
     assert int(score.W_EPSS + score.W_CVSS) == 40
 
 

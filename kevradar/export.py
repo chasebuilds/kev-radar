@@ -55,7 +55,10 @@ def trends(con: sqlite3.Connection) -> dict:
     epss = [dict(r) for r in con.execute(
         "SELECT score_date AS d, rows, n_ge_10, n_ge_50, kev_median_pct FROM epss_days ORDER BY score_date")]
     daily = [dict(r) for r in con.execute("SELECT * FROM daily ORDER BY run_date")]
-    jumps_by_day = [{"d": r[0], "n": r[1]} for r in con.execute(
+    shifts = db.epss_shift_days(con)
+    for e in epss:
+        e["shift"] = shifts.get(e["d"])
+    jumps_by_day = [{"d": r[0], "n": r[1], "shift": shifts.get(r[0])} for r in con.execute(
         "SELECT score_date, COUNT(*) FROM epss_jumps GROUP BY score_date ORDER BY score_date")]
     return {"kev_monthly": monthly, "epss_days": epss, "daily": daily, "jumps_by_day": jumps_by_day}
 
@@ -72,12 +75,13 @@ def changes(con: sqlite3.Connection, today: date) -> dict:
     epss_date = db.get_state(con, "epss_date")
     jumps = [dict(r) for r in con.execute(
         """SELECT j.cve_id AS id, j.prev_epss AS pe, j.epss AS e, j.prev_pct AS pp, j.pct AS pc,
-                  k.cve_id IS NOT NULL AS k, k.vendor AS v, p.score AS s
+                  k.cve_id IS NOT NULL AND k.removed_on IS NULL AS k, k.vendor AS v, p.score AS s,
+                  j.prev_date AS pd
            FROM epss_jumps j LEFT JOIN kev k USING (cve_id) LEFT JOIN priority p USING (cve_id)
            WHERE j.score_date = ? ORDER BY (j.epss - j.prev_epss) DESC LIMIT ?""", (epss_date, JUMPS_LIMIT))]
     total_jumps = con.execute("SELECT COUNT(*) FROM epss_jumps WHERE score_date = ?", (epss_date,)).fetchone()[0]
     return {"since": since, "new_kev": new_kev, "events": events, "epss_date": epss_date,
-            "jumps": jumps, "jumps_total": total_jumps}
+            "jumps": jumps, "jumps_total": total_jumps, "shift": db.epss_shift_days(con).get(epss_date)}
 
 
 def vendors(con: sqlite3.Connection, today: date) -> list[dict]:

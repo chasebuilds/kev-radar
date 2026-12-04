@@ -28,6 +28,8 @@ ALLOWED_HOSTS = (
 )
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
+RETRY_403_HOSTS = {"services.nvd.nist.gov"}   # NVD signals rate limiting with 403
+MAX_RETRY_AFTER = 120.0
 
 
 class FetchError(RuntimeError):
@@ -138,13 +140,15 @@ class Fetcher:
             except urllib.error.HTTPError as e:
                 if e.code == 304 and paths and paths[0].exists():
                     return Response(304, paths[0].read_bytes(), meta.get("headers", {}), from_cache=True)
-                if e.code not in RETRY_STATUS:
+                if e.code not in RETRY_STATUS and not (e.code == 403 and _host(url) in RETRY_403_HOSTS):
                     raise FetchError(f"HTTP {e.code} for {url}") from e
                 last_error = e
                 wait = retry_after_seconds(e.headers.get("Retry-After") if e.headers else None)
-                self._sleep(wait if wait is not None else backoff_delay(attempt))
+                wait = min(MAX_RETRY_AFTER, wait) if wait is not None else backoff_delay(attempt)
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
                 last_error = e
-                self._sleep(backoff_delay(attempt))
+                wait = backoff_delay(attempt)
+            if attempt < self.max_attempts - 1:
+                self._sleep(wait)
         raise FetchError(f"gave up on {url} after {self.max_attempts} attempts: {last_error}")
 

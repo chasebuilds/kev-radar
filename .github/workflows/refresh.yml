@@ -38,7 +38,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: data/kevradar.db
-          key: kevradar-db-${{ github.run_id }}
+          key: kevradar-db-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: kevradar-db-
       - name: Pick the EPSS backfill
         id: plan
@@ -54,7 +54,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: data/kevradar.db
-          key: kevradar-db-${{ github.run_id }}
+          key: kevradar-db-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

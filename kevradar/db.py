@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import statistics
 from pathlib import Path
 
 from .feeds import EpssDay, KevCatalog, NvdRecord
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS kev (
@@ -70,6 +71,7 @@ CREATE TABLE IF NOT EXISTS epss_jumps (
   epss REAL NOT NULL,
   prev_pct REAL NOT NULL,
   pct REAL NOT NULL,
+  prev_date TEXT,               -- the day it was compared against (schema v2); usually score_date - 1
   PRIMARY KEY (score_date, cve_id)
 );
 
@@ -142,6 +144,9 @@ def migrate(con: sqlite3.Connection) -> None:
     if version > SCHEMA_VERSION:
         raise RuntimeError(f"database schema {version} is newer than this code ({SCHEMA_VERSION})")
     con.executescript(SCHEMA)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(epss_jumps)")}
+    if "prev_date" not in cols:   # v1 -> v2
+        con.execute("ALTER TABLE epss_jumps ADD COLUMN prev_date TEXT")
     con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     con.commit()
 
@@ -212,6 +217,32 @@ def is_jump(prev: float, cur: float) -> bool:
     return cur >= JUMP_FLOOR and prev > 0 and cur / prev >= JUMP_RATIO
 
 
+SHIFT_JUMP_FACTOR = 10      # a day with 10x the usual number of jumps ...
+SHIFT_JUMP_MIN = 200        # ... and at least 200 of them, or
+SHIFT_COUNT_CHANGE = 0.05   # the count of CVEs at EPSS >= 0.10 moved 5% or more in one day
+
+
+def epss_shift_days(con: sqlite3.Connection) -> dict[str, str]:
+    """Days where EPSS moved as a whole (an upstream data or model change), not CVE by CVE.
+
+    Returns {score_date: reason}. Jumps on these days are kept but do not pull CVEs into the ranking."""
+    days = con.execute(
+        """SELECT d.score_date, d.n_ge_10, COUNT(j.cve_id) AS jumps FROM epss_days d
+           LEFT JOIN epss_jumps j ON j.score_date = d.score_date GROUP BY d.score_date ORDER BY d.score_date"""
+    ).fetchall()
+    out: dict[str, str] = {}
+    for i in range(1, len(days)):
+        d, n10, jumps = days[i]
+        prev_n10 = days[i - 1][1]
+        window = [x[2] for x in days[max(1, i - 14):i]]
+        median = statistics.median(window) if window else None
+        if prev_n10 and abs(n10 - prev_n10) / prev_n10 >= SHIFT_COUNT_CHANGE:
+            out[d] = f"CVEs at EPSS >= 10% went {prev_n10} -> {n10} in one day"
+        elif median is not None and jumps >= SHIFT_JUMP_MIN and jumps >= SHIFT_JUMP_FACTOR * max(median, 1):
+            out[d] = f"{jumps} jumps vs a median of {median:g}"
+    return out
+
+
 def load_epss(con: sqlite3.Connection, day: EpssDay, loaded_at: str) -> dict:
     """Load one EPSS day. Older-than-current days only add stats and history; never overwrite newer data."""
     if con.execute("SELECT 1 FROM epss_days WHERE score_date = ?", (day.score_date,)).fetchone():
@@ -225,9 +256,10 @@ def load_epss(con: sqlite3.Connection, day: EpssDay, loaded_at: str) -> dict:
         if newer:
             if current_date is not None:
                 prev = {r[0]: (r[1], r[2]) for r in con.execute("SELECT cve_id, epss, percentile FROM epss_current")}
-                jump_rows = [(day.score_date, c, prev[c][0], e, prev[c][1], p)
+                jump_rows = [(day.score_date, c, prev[c][0], e, prev[c][1], p, current_date)
                              for c, (e, p) in scores.items() if c in prev and is_jump(prev[c][0], e)]
-                con.executemany("INSERT OR IGNORE INTO epss_jumps VALUES (?, ?, ?, ?, ?, ?)", jump_rows)
+                con.executemany("INSERT OR IGNORE INTO epss_jumps (score_date, cve_id, prev_epss, epss, prev_pct, "
+                                "pct, prev_date) VALUES (?, ?, ?, ?, ?, ?, ?)", jump_rows)
                 jumps = len(jump_rows)
             con.execute("DELETE FROM epss_current")
             con.executemany("INSERT INTO epss_current VALUES (?, ?, ?)", day.rows)
@@ -236,7 +268,7 @@ def load_epss(con: sqlite3.Connection, day: EpssDay, loaded_at: str) -> dict:
         con.executemany("INSERT OR IGNORE INTO epss_history VALUES (?, ?, ?, ?)",
                         [(c, day.score_date, scores[c][0], scores[c][1]) for c in tracked if c in scores])
         kev_pcts = sorted(scores[c][1] for c in kev_ids if c in scores)
-        median = kev_pcts[len(kev_pcts) // 2] if kev_pcts else None
+        median = statistics.median(kev_pcts) if kev_pcts else None
         con.execute("INSERT INTO epss_days VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (
             day.score_date, day.model_version, len(day.rows), day.bad_rows,
             sum(1 for _, e, _ in day.rows if e >= 0.10), sum(1 for _, e, _ in day.rows if e >= 0.50),

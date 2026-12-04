@@ -40,6 +40,7 @@
       <p><b>Tiers.</b> Act now: 85 or more. Next: 70 to 85. Watch: under 70. On 2026-12-04 that put 154 of 1,811 KEV entries in Act now. The cut points were picked by looking at that day's distribution so that Act now is a short list; they are a choice, not a finding.</p>
       <p><b>Who gets ranked.</b> Every current KEV entry, every CVE at or above the 99th EPSS percentile, and any CVE whose EPSS jumped in the last 7 days.</p>
       <p><b>EPSS jump.</b> EPSS rose by at least 0.10 since the previous day, or at least doubled and ended at 0.05 or higher.</p>
+      <p><b>Feed-wide shift.</b> Sometimes EPSS moves as a whole rather than CVE by CVE. Between 2026-11-25 and 2026-11-30 the number of CVEs at EPSS 0.10 or more fell from about 17,800 to about 15,100, then came back on 2026-12-01 with 4,134 "jumps", all under the same model version (v2026.06.15). A day is marked as a shift when the count of CVEs at 0.10 or more changes by 5% or more in one day, or when it has at least 200 jumps and at least 10 times the median of the previous 14 days. Jumps on a shift day stay visible but do not add CVEs to the ranking, and the Quality view warns when the latest day is one.</p>
 
       <h2>What the score means</h2>
       <ul class="steps">
@@ -55,7 +56,7 @@
         <li><b>KEV is incomplete by design.</b> CISA adds a CVE only with reliable evidence of exploitation and a clear fix or mitigation. Plenty of exploited bugs are never listed, and listings lag real attacks.</li>
         <li><b>The weights are judgment, not a fit.</b> They were not trained on outcome data, because this project has no ground truth for "should have been patched first". They follow the common practice of KEV first, then EPSS, then CVSS.</li>
         <li><b>CVSS coverage is partial.</b> NVD's free API allows about five requests per 30 seconds without a key. All KEV entries get CVSS on the first run; non-KEV CVEs are filled in by a capped number of single lookups per day, so many still carry the 5.0 placeholder. The Quality view shows the current coverage.</li>
-        <li><b>Day-over-day changes depend on daily runs.</b> If the job misses a day, KEV additions are still caught (they are dated in the catalog), but that day's EPSS jumps are not computed.</li>
+        <li><b>Day-over-day changes depend on daily runs.</b> If the job misses days, the next run loads every missed EPSS file in order (up to 30), so jumps stay day over day. If a file is gone, the jump is measured against the last day loaded and the table marks it <code>gap</code>. KEV additions are dated in the catalog, so they are never lost.</li>
       </ul>
 
       <h2>Data sources</h2>
