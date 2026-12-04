@@ -37,4 +37,4 @@ def test_dashboard_tooltips_match_tiers():
 def test_no_em_dashes_anywhere():
     root = SITE.parent
     for p in list(root.glob("kevradar/*.py")) + list(SITE.iterdir()) + list(root.glob("*.md")):
-        assert "—" not in p.read_text(encoding="utf-8"), p
+        assert chr(0x2014) not in p.read_text(encoding="utf-8"), p
